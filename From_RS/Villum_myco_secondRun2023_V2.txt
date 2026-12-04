@@ -1,0 +1,507 @@
+ 
+##date 16-02-2022
+cd /data/rusa/VillumMyco_2022Run1
+
+#making three directories
+mkdir Villum_2022_Feb_rawdata
+mkdir FGram_analysis #NNF MYbio project 
+mkdir SoilMyco_analysis  ## villlum mycovirus project 
+
+##
+copying the file and setting the directory (Copying files from the whole run) 
+cp -r /Illumina/NextSeq_Data/220209_NB501374_0108_AHH5HHAFX3/basecalled/CCZB1/* /data/rusa/VillumMyco_2022Run1/Villum_2022_Feb_rawdata
+ls  | wc -l
+
+#copying the files in the respective project
+##whole run contains NFF mybio project and Villum project data. Sorting them to two folders  
+
+cp -r ./Villum_2022_Feb_rawdata/ZB_*  ./FGram_analysis/
+cp -r ./Villum_2022_Feb_rawdata/CC*  ./SoilMyco_analysis/
+##
+
+##running Catia samples 
+cp ./*/*.gz  ./
+ls  *_R1_*.gz |sed 's/_R1_001.fastq.gz//g'  >samplelist.txt
+head samplelist.txt
+
+##Pipeline 
+##First trimming adaptors and quality control 
+
+#1. removing the adaptors and low quality reads 
+##
+conda activate core
+##
+for i in $(cat samplelist.txt)
+do
+mkdir "$i"_vmv_trim
+echo $i
+trim_galore --paired -j 30 --basename vmv --trim-n -o "$i"_vmv_trim  "$i"_R1_001.fastq.gz "$i"_R2_001.fastq.gz
+done
+
+##2. Copying the trimgalore output and combining to one file 
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/
+mkdir all_Input_rawFiles
+mv ./*.fastq.gz ./all_Input_rawFiles
+
+##moving trimgalore file to Quality reads 
+mkdir Qreads 
+#cat ./*_vmv_trim/vmv_val_1.fq.gz > ./Qreads/all.1.fq
+#cat ./*_vmv_trim/vmv_val_2.fq.gz > ./Qreads/all.2.fq
+
+##
+cat ./*_vmv_trim/vmv_val_1.fq.gz > ./Qreads/Raw_R1.fastq.gz
+cat ./*_vmv_trim/vmv_val_2.fq.gz > ./Qreads/Raw_R2.fastq.gz
+
+##
+mkdir readsR 
+cat ./*_vmv_trim/vmv_val_1.fq.gz > ./readsR/Raw_R1_001.fastq.gz
+cat ./*_vmv_trim/vmv_val_2.fq.gz > ./readsR/Raw_R2_001.fastq.gz
+gunzip ./readsR/*.gz
+
+
+##2. Spades and trinity to assemble contigs 
+#screen
+spades --pe1-1 ./Qreads/Raw_R1.fastq.gz  --pe1-2 ./Qreads/Raw_R2.fastq.gz -t 40 -m 600 -o ./VRNA_spades
+
+grep ">" VRNA_spades/contigs.fasta | wc -l ##it resulted 1390339
+#removing reads less than 300 bp. 
+
+awk -v RS='>[^\n]+\n' 'length() >= 300 {printf "%s", prt $0} {prt = RT}' VRNA_spades/contigs.fasta > VRNA_spades/contigs_Long.fasta
+grep ">" VRNA_spades/contigs_Long.fasta | wc -l
+
+#ctr+a and ctr+d
+##screen
+
+#comparing the same with the trinity software
+conda activate mt_py3
+mkdir TrinityAssembly
+python /software/CoMW/scripts/assemble_reads.py -i readsR  -o TrinityAssembly -c 20 -m 200G -l paired -s RF &
+grep ">" TrinityAssembly/Trinity.fasta | wc -l
+
+awk -v RS='>[^\n]+\n' 'length() >= 300 {printf "%s", prt $0} {prt = RT}' TrinityAssembly/Trinity.fasta > TrinityAssembly/Trinity_300bpLong.fasta
+grep ">" ./TrinityAssembly/Trinity_300bpLong.fasta | wc -l
+
+
+##3. Identifying RNA viral contigs using Vsorter 
+
+## On Spades contigs
+conda activate vs2
+virsorter run -w ./VirsorterFG -i ./VRNA_spades/contigs_Long.fasta --include-groups "RNA" -j 30 all
+grep ">" VirsorterFG/final-viral-combined.fa | wc -l
+
+
+
+###On trinity assempled reads
+conda activate vs2
+virsorter run -w ./VirsorterTrinity -i ./TrinityAssembly/Trinity_300bpLong.fasta  --include-groups "RNA" -j 30 all
+grep ">" VirsorterTrinity/final-viral-combined.fa | wc -l
+
+wc -l VirsorterTrinity/final-viral-boundary.tsv
+grep ">" VirsorterTrinity/iter-0/viral-fullseq.fa | wc -l
+grep ">" VirsorterTrinity/iter-0/viral-fullseq-trim.fa | wc -l
+
+
+
+##4. Identifying RNA viral contigs using palmscan
+
+#on Trinity contigs 
+mkdir PalmOUt_Trinity_rdrp
+
+/software/palmscan/bin/palmscan -search_pp ./TrinityAssembly/Trinity_300bpLong.fasta \
+ -rdrp -ppout ./PalmOUt_Trinity_rdrp/RNAviruses_high_AA.fa -ppout_nt ./PalmOUt_Trinity_rdrp/RNAviruses_high_nt.fa \
+-report ./PalmOUt_Trinity_rdrp/pp.txt -fevout ./PalmOUt_Trinity_rdrp/pp.fev -threads 20 -notrunclabels -all
+
+grep ">" PalmOUt_Trinity_rdrp/RNAviruses_high_nt.fa | wc -l
+grep ">" PalmOUt_Trinity_rdrp/RNAviruses_high_AA.fa | wc -l
+
+
+
+
+
+
+##On Spades contigs 
+mkdir PalmOUt_Spades_rdrp
+
+/software/palmscan/bin/palmscan -search_pp VRNA_spades/contigs_Long.fasta \
+ -rdrp -ppout PalmOUt_Spades_rdrp/RNAviruses_high_AA.fa -ppout_nt PalmOUt_Spades_rdrp/RNAviruses_high_nt.fa \
+-report PalmOUt_Spades_rdrp/pp.txt -fevout PalmOUt_Spades_rdrp/pp.fev -threads 20 -notrunclabels -all
+
+grep ">" PalmOUt_Spades_rdrp/RNAviruses_high_nt.fa | wc -l
+grep ">" PalmOUt_Spades_rdrp/RNAviruses_high_AA.fa | wc -l
+
+###Only high confidence RdRps
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/
+
+##on Trinity contigs 
+
+/software/palmscan/bin/palmscan -search_pp ./TrinityAssembly/Trinity_300bpLong.fasta \
+ -rdrp -ppout ./PalmOUt_Trinity_rdrp/RNAviruses_HC_AA.fa -ppout_nt PalmOUt_Trinity_rdrp/RNAviruses_HC_nt.fa \
+-report PalmOUt_Trinity_rdrp/HC_pp.txt -fevout PalmOUt_Trinity_rdrp/HC_pp.fev -threads 20 -hiconf
+
+grep -c  ">" PalmOUt_Trinity_rdrp/RNAviruses_HC_AA.fa ##1999
+grep -c  ">" PalmOUt_Trinity_rdrp/RNAviruses_HC_nt.fa ##1999
+
+###
+##On spades contigs 
+/software/palmscan/bin/palmscan -search_pp VRNA_spades/contigs_Long.fasta \
+ -rdrp -ppout PalmOUt_Spades_rdrp/RNAviruses_HC_AA.fa -ppout_nt PalmOUt_Spades_rdrp/RNAviruses_HC_nt.fa \
+-report PalmOUt_Spades_rdrp/HC_pp.txt -fevout PalmOUt_Spades_rdrp/HC_pp.fev -threads 20 -hiconf
+
+grep -c  ">" PalmOUt_Spades_rdrp/RNAviruses_HC_AA.fa #1713
+grep -c  ">" PalmOUt_Spades_rdrp/RNAviruses_HC_nt.fa #1713
+
+
+
+##assinging taxonomy of the highconfidence aminoacid sequences 
+conda activate vibrant
+#diamond makedb --in otu_centroids.fa -d palmdb_otu
+
+diamond makedb --in /Databases/PalmDB/palmdb/uniques.fa -d /Databases/PalmDB/palmdb/UNi_palmdb_otu
+
+INPUT='/data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity_rdrp/RNAviruses_HC_AA.fa'
+OUTPUT='/data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity_rdrp/HC_palmdb_otu.out'
+DB='/Databases/PalmDB/palmdb/UNi_palmdb_otu'
+
+
+diamond blastn \
+  -q $INPUT \
+  -d $DB \
+  --min-orf 200 -e 1e-5 -p 40 --very-sensitive \
+  -f 6 qseqid  qstart qend qlen \
+       sseqid  sstart send slen \
+       pident evalue cigar \
+       full_sseq \
+  > $OUTPUT
+
+
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity_rdrp/
+cut -f1,5,9 HC_palmdb_otu.out > Taxa_SoilRNA_palmdb.txt
+head  Taxa_SoilRNA_palmdb.txt
+
+##mkaing balstp database 
+diamond makedb --in /Databases/PalmDB/palmdb/uniques.fa -d /Databases/PalmDB/palmdb/UNi_palmdb_otu
+
+
+makeblastdb  -in /Databases/PalmDB/palmdb/uniques.fa -dbtype prot  -out  /Databases/PalmDB/palmdb/UNi_palmdb_blast
+blastp  -db /Databases/PalmDB/palmdb/UNi_palmdb_blast \
+    -query  /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity_rdrp/RNAviruses_HC_AA.fa \
+    -task blastp \
+    -outfmt "7 delim=, sseqid stitle qacc sacc evalue bitscore qcovus length pident" \
+    -max_target_seqs 1 \
+    -out /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity_rdrp/blastresults_1.tsv
+##
+##
+sed '/^#/d' ./blastresults_1.tsv > ./blastresults_out1.tsv
+wc -l blastresults_out1.tsv
+
+
+##5. Clustering the contigs and aligning for phologenetic tree 
+###
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/
+
+/software/palmscan/bin/palmscan -search_pp ./TrinityAssembly/Trinity_300bpLong.fasta \
+ -rdrp -ppout ./PalmOUt_Trinity_rdrp/RNAviruses_highConfidence_all.fa -report ./PalmOUt_Trinity_rdrp/pp_HCall.txt \
+-fevout PalmOUt_Trinity_rdrp/pp_HCall.fev -threads 20 -hiconf
+grep -c  ">" ./PalmOUt_Trinity_rdrp/RNAviruses_highConfidence_all.fa
+
+##
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity_rdrp/
+
+mafft --maxiterate 20  --retree 2  RNAviruses_highConfidence_all.fa > RNAviruses_highConfidence_MAFFT_V1.fa
+grep -c  ">" RNAviruses_highConfidence_MAFFT_V1.fa
+
+conda activate anvio7
+fasttree -wag -pseudo -mlacc 2  < RNAviruses_highConfidence_MAFFT_V1.fa > RNAviruses_highConfidence_MAFFT_tree
+##
+
+##cluster the high confidence aa at 90% similarity level 
+usearch -cluster_fast RNAviruses_highConfidence_all.fa -id 0.90 -centroids rdrp_Cluster90.fa -uc clusters.uc
+grep ">" rdrp_Cluster90.fa | wc -l ##1408 sequences 
+
+##making tree with cluster aa sequences 
+mafft --maxiterate 20  --retree 2  rdrp_Cluster90.fa > rdrp_Cluster90_MAFFT_V1.fa
+conda activate anvio7
+fasttree -wag -pseudo -mlacc 2  < rdrp_Cluster90_MAFFT_V1.fa > rdrp_Cluster90_MAFFT_tree
+
+
+
+
+
+##5. taking the header of trinity and palmscan 
+
+###extracting the sequences using the id from pamid
+grep '^>' ./PalmOUt_Trinity/RNAviruses_high_all.fa > ./PalmOUt_Trinity/pp_allHeader.txt
+sed 's/>//g' ./PalmOUt_Trinity/pp_allHeader.txt > ./PalmOUt_Trinity/pp_allHeader1.txt
+head ./PalmOUt_Trinity/pp_allHeader1.txt
+
+##
+seqtk subseq Trinity_300bpLong.fasta pp_allHeader1.txt  > fileextract.fa
+grep -c  ">" fileextract.fa
+#grep -c  ">"  pp_all.txt
+wc -l pp_allHeader1.txt
+
+
+
+##5. running against RNA viruses
+mkdir Diamondblast_viruses 
+conda activate vibrant
+diamond blastx -q ./VRNA_spades/contigs_Long.fasta -d /Databases/RdRp-scan/RdRp-scan_0.90.dmnd -p 40 -o ./Diamondblast_viruses/out.tsv --min-orf 200 -e 1e-5 --very-sensitive -f 6 
+
+##this below works 
+diamond blastx -q ./VRNA_spades/contigs_Long.fasta -d /Databases/RdRp-scan/RdRp-scan_0.90.dmnd -p 40 -o ./Diamondblast_viruses/outAA --min-orf 200 -e 1e-5 --very-sensitive -f 6 
+
+##
+diamond blastx -q ./VRNA_spades/contigs_Long.fasta \
+-d /Databases/RdRp-scan/RdRp-scan_0.90.dmnd -p 40 -o ./Diamondblast_viruses/out111 --min-orf 200 -e 1e-5 --very-sensitive \
+-f 6 sseqid slen qlen evalue bitscore qcovus length pident
+
+###
+
+
+
+##4. Converting nt to aa and using it against hmmscan 
+mkdir Spades_Orf
+getorf -sequence ./VRNA_spades/contigs_Long.fasta -outseq ./Spades_Orf/out_ORF.fa -minsize 50
+
+
+
+###
+#assinging taxonomy to the fasta files 
+
+conda activate vibrant
+diamond makedb --in otu_centroids.fa -d palmdb_otu
+
+INPUT='/data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity/fileextract.fa'
+OUTPUT='/data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity/SoilRNA_palmdb_otu.out'
+DB='/Databases/PalmDB/palmdb/2021-03-14/palmdb_otu.dmnd'
+
+diamond blastx \
+  -q $INPUT \
+  -d $DB \
+  --min-orf 200 -e 1e-5 -p 40 --very-sensitive \
+  -f 6 qseqid  qstart qend qlen \
+       sseqid  sstart send slen \
+       pident evalue cigar \
+       full_sseq \
+  > $OUTPUT
+
+
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity/
+cut -f5,9,12 SoilRNA_palmdb_otu.out \
+  | tr '\t' '_' \
+  | sed 's/^/>/g' \
+  | sed 's/\(.*\)_/\1\n/g' - \
+  > SoilRNA_palmdb_otu_40.fa
+
+##align the rdrp seqeunce to make phlygenetic tree 
+
+#muscle -in SoilRNA_palmdb_otu_40.fa -out SoilRNA_palmdb_otu_40.msa.fa
+##the command above took forever, Trying faster version
+muscle -in SoilRNA_palmdb_otu_40.fa -out SoilRNA_palmdb_otu_40.msa_V2.fa -maxiters 2 -diags
+muscle -in SoilRNA_palmdb_otu_40.msa_V2.fa -out SoilRNA_palmdb_otu_40.refined.phylip -refine -phyi
+phyml -i  SoilRNA_palmdb_otu_40.msa_V2.fa -d aa -o tlr
+
+
+##the above file are too big 
+##using only aa from this study 
+head RNAviruses_high_all.fa
+grep -c  ">"  RNAviruses_high_all.fa
+
+##using muscle 
+muscle -in RNAviruses_high_all.fa -out RNAviruses_high_all_msa_V1.fa -maxiters 2 -diags
+muscle -in RNAviruses_high_all_msa_V1.fa -out RNAviruses_high_all_refined.phylip -refine -phyi
+phyml -i  RNAviruses_high_all_refined.phylip -d aa -o tlr
+
+
+##using mafft and fastree to make such phylogenetic tree 
+mafft --maxiterate 2 --retree 2  RNAviruses_high_all.fa > RNAviruses_high_all_MAFFT_V1.fa
+grep -c  ">" RNAviruses_high_all_MAFFT_V1.fa
+conda activate anvio7
+fasttree -wag -pseudo -mlacc 2  < RNAviruses_high_all_MAFFT_V1.fa > RNAviruses_high_all_MAFFT_tree
+
+##genomad to assign viral taxa 
+mkdir GeN_OutputDir
+##
+conda activate genomad
+genomad download-database ./ 
+genomad end-to-end --cleanup --splits 8 fileextract.fa GeN_OutputDir genomad_db
+
+##
+grep -c  ">" fileextract.fa
+
+##Check V
+conda activate vibrant
+export CHECKVDB=/Databases/checkv-db-v1.0
+checkv end_to_end fileextract.fa CheckV_Trinity -t 36
+##
+
+#coverM
+##making viral contigs table 
+conda activate coverm
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/
+coverm contig --coupled ./all_Input_rawFiles/*.gz  --reference ./PalmOUt_Trinity/fileextract.fa \
+-o ./PalmOUt_Trinity/coverm_output -m covered_fraction -t 30
+
+
+##using another mapping function from comw
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/
+mkdir viralInput
+cp  ./all_Input_rawFiles/*.gz ./viralInput
+gunzip ./viralInput/*.gz
+
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/viralInput
+##
+for file in *_001*; do
+    mv "$file" "${file/_001/}"
+done
+
+##Mapping_Reads: Abundance of each contigs
+conda activate mt_py3
+python /software/CoMW/scripts/map_reads_to_contigs.py -h
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/
+
+python /software/CoMW/scripts/map_reads_to_contigs.py -f ./PalmOUt_Trinity/fileextract.fa  \
+-i ./viralInput/  -o ./PalmOUt_Trinity/vASV_table.tsv -t 30
+
+head ./PalmOUt_Trinity/vASV_table.tsv
+
+
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity/
+##subsetting pp_all.fev for different groups 
+#grep  pp_all.fev 'group=Kitrino' | awk '{ print $2 }' > pp_allKitrino.txt
+#grep 'group=Kitrino' pp_all.fev | awk '{ print $2 }'  > pp_allKitrino.txt
+
+##first Kitrinoviricota
+grep 'group=Kitrino' pp_all.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allKitrino.txt
+wc -l pp_allKitrino.txt #809 contigs 
+
+##Second Negarnaviricota
+grep 'group=Negarna' pp_all.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allNegarna.txt
+wc -l pp_allNegarna.txt #1381 contigs 
+
+##Third Duplornaviricota 
+grep 'group=Duplorna' pp_all.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allDuplorna.txt
+wc -l pp_allDuplorna.txt #639contigs 
+
+##Fourth Pisuviricota 
+grep 'group=Pisu' pp_all.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allPisu.txt
+wc -l pp_allPisu.txt #180 contig
+
+##Fifth Lenariviricota 
+grep 'group=Lena' pp_all.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allLena.txt
+wc -l pp_allLena.txt #107 contigs 
+
+
+##Sixth Revese transcriptase
+grep 'group=RT2' pp_all.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allRT2.txt
+wc -l pp_allRT2.txt #380 contigs
+
+grep 'group=RT' pp_all.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allRT.txt
+wc -l pp_allRT.txt #72 contigs ##since RT also captures RT2, so the contigs under RT is 452-380
+
+
+grep 'group=RT2' pp_all.fev > pp_allRT2_Check.txt
+grep 'group=RT' pp_all.fev > pp_allRT_Check.txt
+
+
+
+##
+##
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity_rdrp/
+awk '/^>/ {$0=$1} 1' RNAviruses_high_AA.fa >RNAviruses_high_AA_HeaderS.fa 
+head RNAviruses_high_AA_HeaderS.fa
+
+##extract rdrp sequences from each clade 
+##first Kitrinoviricota
+grep 'group=Kitrino' pp.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allKitrino.txt
+wc -l pp_allKitrino.txt #809 contigs 
+
+##Second Negarnaviricota
+grep 'group=Negarna' pp.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allNegarna.txt
+wc -l pp_allNegarna.txt #1381 contigs 
+
+##Third Duplornaviricota 
+grep 'group=Duplorna' pp.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allDuplorna.txt
+wc -l pp_allDuplorna.txt #639contigs 
+
+##Fourth Pisuviricota 
+grep 'group=Pisu' pp.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allPisu.txt
+wc -l pp_allPisu.txt #180 contig
+
+##Fifth Lenariviricota 
+grep 'group=Lena' pp.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allLena.txt
+wc -l pp_allLena.txt #107 contigs 
+
+##
+awk '/^>/ {$0=$1} 1' RNAviruses_high_AA.fa >RNAviruses_high_AA_HeaderS.fa 
+
+#kritino
+seqtk subseq RNAviruses_high_AA_HeaderS.fa pp_allKitrino.txt  > Kitrinordrpextract.fa
+grep -c  ">" Kitrinordrpextract.fa
+
+##Negarna
+seqtk subseq RNAviruses_high_AA_HeaderS.fa pp_allNegarna.txt  > Negarnardrpextract.fa
+grep -c  ">" Negarnardrpextract.fa
+
+##Duplorna
+seqtk subseq RNAviruses_high_AA_HeaderS.fa pp_allDuplorna.txt  > Duplornardrpextract.fa
+grep -c  ">" Duplornardrpextract.fa
+
+##Pisu
+seqtk subseq RNAviruses_high_AA_HeaderS.fa pp_allPisu.txt  > Pisurdrpextract.fa
+grep -c  ">" Pisurdrpextract.fa
+
+##Lena
+seqtk subseq RNAviruses_high_AA_HeaderS.fa pp_allLena.txt  > Lenardrpextract.fa
+grep -c  ">" Lenardrpextract.fa
+
+
+cd /data/rusa/VillumMyco_2022Run1/SoilMyco_analysis/PalmOUt_Trinity_rdrp/
+
+##phylogenetic tree for all 
+mafft --maxiterate 2 --retree 2  RNAviruses_high_AA.fa > RNAviruses_high_rdRp_MAFFT.fa
+grep -c  ">" RNAviruses_high_rdRp_MAFFT.fa
+
+##
+conda activate anvio7
+fasttree -wag -pseudo -mlacc 2  < RNAviruses_high_rdRp_MAFFT.fa > RNAviruses_high_rdRp_MAFFT_tree
+
+#screen  
+#ctr +c to kill, 
+#ctr+a ctr+d to detach 
+#ctr+a k to kill the screen 
+
+##making tree for each clades individually. 
+mafft --maxiterate 20 --thread 10  Kitrinordrpextract.fa > Kitrino_MAFFT_V1.fa
+mafft --maxiterate 20 --thread 10  Negarnardrpextract.fa > Negarna_MAFFT_V1.fa ####FFT-NS-i (max. 16 iterations)
+mafft --maxiterate 20  --thread 10  Duplornardrpextract.fa > Duplorna_MAFFT_V1.fa ####FFT-NS-i (max. 16 iterations)
+mafft --maxiterate 20  --thread 10  Pisurdrpextract.fa > Pisu_MAFFT_V1.fa ####FFT-NS-i (max. 16 iterations)
+mafft --maxiterate 20  --thread 10  Lenardrpextract.fa > Lena_MAFFT_V1.fa  ##FFT-NS-i (max. 16 iterations)
+
+
+##all five trees one each for the viral clade 
+conda activate anvio7
+fasttree -wag -pseudo -mlacc 2  < Kitrino_MAFFT_V1.fa > Kitrino_MAFFT_V1_tree
+fasttree -wag -pseudo -mlacc 2  < Negarna_MAFFT_V1.fa > Negarna_MAFFT_V1_tree
+fasttree -wag -pseudo -mlacc 2  < Duplorna_MAFFT_V1.fa > Duplorna_MAFFT_V1_tree
+fasttree -wag -pseudo -mlacc 2  < Pisu_MAFFT_V1.fa > Pisu_MAFFT_V1_tree
+fasttree -wag -pseudo -mlacc 2  < Lena_MAFFT_V1.fa > Lena_MAFFT_V1_tree
+
+
+
+##Taking only high confidence RdRp Sequence 
+
+
+grep 'confidence=high' pp.fev | awk '{ print $2 }' | sed 's/query=//g'  > pp_allhighconfidenceRdRp.txt
+#grep 'confidence=high' pp.fev  > HFRdRp_test.txt
+wc -l pp_allhighconfidenceRdRp.txt #1999 contigs
+
+
+
+
+##
+usearch -cluster_fast RNAviruses_highConfidence_all.fa -id 0.80 -centroids rdrp_Cluster80.fa -uc clusters.uc
+grep ">" rdrp_Cluster80.fa | wc -l ##1296 sequences 
+
+
+

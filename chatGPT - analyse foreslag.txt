@@ -1,0 +1,250 @@
+Super, tak for at dele dit fulde script! Jeg kan se, at du allerede har implementeret næsten alle de kernetrin, jeg ville anbefale:
+
+Alpha-diversitet: richness og Shannon-diversitet pr. sample, wet/dry, type, vegetation
+
+Beta-diversitet: PCoA og NMDS med envfit
+
+Differential abundance: DESeq2 for wet/dry og pH, inkl. volcano plots
+
+Visualisering: Venn-diagrammer, heatmaps, alluvial plots, barplots, phylogenetiske træer
+
+Så lad os nu sætte fokus på statistiske analyser / analysemetoder, der stadig kunne styrke dit projekt, eller give dig mulighed for at lave rigorøse biologiske konklusioner:
+
+1️⃣ Alpha-diversitet: Hypotesetest
+
+Du har allerede Shannon og richness. Nu kan du:
+
+Statistiske tests:
+
+Wet vs dry: Wilcoxon rank-sum test (non-parametrisk)
+
+wilcox.test(richness ~ wetness, data = alpha_div_sample)
+
+Flere grupper (Vegetation / Type / pH_cat): Kruskal-Wallis test
+
+kruskal.test(richness ~ Vegetation, data = alpha_div_sample)
+kruskal.test(richness ~ Type, data = alpha_div_sample)
+kruskal.test(richness ~ pH_cat, data = alpha_div_sample)
+
+Lineær model: hvis du vil kvantificere effekten af fugt, pH, vegetation samtidig
+
+lm_richness <- lm(richness ~ water_content + pH + Vegetation, data = alpha_div_sample)
+summary(lm_richness)
+
+✅ Dette viser direkte om miljøvariable påvirker viral diversity.
+
+2️⃣ Beta-diversitet: Community structure
+
+Du har PCoA/NMDS, men statistisk kan du teste signifikante forskelle mellem grupper:
+
+PERMANOVA: test for forskelle mellem wet/dry, vegetation, type
+
+library(vegan)
+dist_bc <- vegdist(t(log_coverage_filtered), method = "bray")
+adonis2(dist_bc ~ wetness + Vegetation + Type, data = meta)
+
+Dispersion test: PERMANOVA kan blive påvirket af forskellig variation i grupper
+
+betadisp <- betadisper(dist_bc, meta$wetness)
+anova(betadisp)
+
+✅ Dette svarer direkte til Wu et al.’s observationer om fugts effekt på viral community.
+
+3️⃣ Differential abundance / activity
+
+Du har DESeq2 implementeret for wet/dry og pH. Mulige udvidelser:
+
+Flere faktorer samtidig: design = ~ omics + wetness + omics:wetness
+
+Dette tester RNA vs DNA-virus interaktion med fugt
+
+Multiple testing / signifikans: volcano plots viser hvilke contigs der reagerer mest på fugt
+
+Cluster-level differential abundance: sum abundans pr. cluster (fx viral family eller RdRp cluster) og kør DESeq2
+
+Dette giver biologisk mere meningsfuld fortolkning.
+
+4️⃣ Multivariat modellering
+
+RDA (Redundancy Analysis): mængde variation forklaret af miljøvariable
+
+rda_model <- rda(t(log_coverage_filtered) ~ water_content + pH + Vegetation, data = meta)
+anova(rda_model)
+
+Variance partitioning: hvor meget forklares af fugt vs vegetation vs pH
+
+varpart(t(log_coverage_filtered), ~water_content, ~Vegetation, ~pH, data = meta)
+
+✅ Dette giver et kvantitativt mål for miljøpåvirkning.
+
+5️⃣ Phylogenetisk analyse
+
+Phylogenetic diversity (Faith’s PD): viral PD per sample
+
+Clustering af fylogeni vs. miljø: farv grene efter wet/dry eller vegetation
+
+Tip-metadata association: ggtree + geom_tippoint(color = wetness)
+
+6️⃣ Environmental correlation
+
+Spearman / Pearson: kontig abundance vs. fugt, pH, organisk stof, SOM
+
+cor.test(contig_counts$n_contigs, meta$water_content, method="spearman")
+
+Envfit: allerede i scriptet, men kan udvides med flere variable
+
+7️⃣ Network / co-occurrence (valgfrit)
+
+Byg co-occurrence netværk mellem viral contigs baseret på tilstedeværelse i prøver
+
+Kan bruges til at identificere klynger af co-aktive viruser i wet/dry
+
+✅ Prioritering for biologisk impact
+
+PERMANOVA + NMDS → samfundsstruktur
+
+Alpha-diversitet tests → richness / Shannon
+
+DESeq2 differential abundance → fugt og pH-effekt
+
+RDA / variance partitioning → kvantificering af miljøpåvirkning
+
+Phylogenetic diversity / tippoint visualisering → evolutionær kontekst
+
+Spearman correlation → kontinuerlige miljøvariable
+
+Hvis du vil, kan jeg lave en konkret “statistical analysis block”, der kan indsættes direkte i dit script, som:
+
+tester alpha-diversitet
+
+kører PERMANOVA med dispersion check
+
+laver RDA med variance partitioning
+
+udtrækker signifikante DESeq2 resultater pr. cluster
+
+og laver figurer til alle disse
+
+Dette vil dække alle de vigtigste statistiske analyser for dit projekt på én gang.
+
+Vil du, jeg gør det?
+
+Perfekt, nu kan vi virkelig tænke strategisk. Med det, du har eksekveret i R, og med din note om et fylogenetisk træ over RdRp-sekvenser, kan vi kategorisere hvad der giver biologisk og statistisk mening, og hvad der er problematisk pga. datastørrelse eller kompleksitet.
+
+1️⃣ Lineær modellering og ANOVA / ANCOVA
+
+Hvad du har gjort:
+
+lm(Virus ~ pH, data = meta) – virker fint.
+
+Komplekse interaktioner som pH*water_content*SOM*Type*Vegetation → NaN eller negative sum of squares.
+
+ANOVA på simple modeller virker (fx 1–2 faktorer eller kontinuerlige covariater).
+
+Anbefaling:
+
+Hold dig til 1–2 faktorer eller 1 interaktion, fx:
+
+lm(Virus ~ pH + water_content + SOM, data = meta)
+lm(Virus ~ pH * water_content, data = meta)
+
+ANCOVA: Hvis du vil se effekten af en faktor og samtidig kontrollere for en kontinuerlig variabel:
+
+lm(Virus ~ Type + pH, data = meta)
+anova(lm(Virus ~ Type + pH, data = meta))
+
+Hvorfor: Du har kun ~20 prøver. Modeller med 5+ interaktioner giver ikke mening.
+
+2️⃣ Multivariate ordinationsanalyser
+
+Du prøvede adonis2 (PERMANOVA) med coverage_collapsed og coverage_mat:
+
+Fejl: 'qr' and 'y' must have the same number of rows og advarsler om tomme rækker.
+
+Anbefaling:
+
+Sørg for sample-matching: rownames(meta) skal svare til kolonner i count-matrix.
+
+all(rownames(meta) == colnames(coverage_collapsed))
+
+Brug Bray-Curtis distance til community-composition-analyse:
+
+library(vegan)
+adonis2(t(coverage_collapsed) ~ wetness + Vegetation, data = meta, method = "bray")
+
+Bemærk: transpose (t()) hvis rækker er gener og kolonner er prøver.
+
+Alternativ ordination: NMDS eller PCoA med metaMDS() eller cmdscale() på vegdist().
+
+Hvorfor: Du kan teste, om miljøvariabler (pH, wetness, vegetation) påvirker virus-“communityen” i prøverne.
+
+3️⃣ Differential abundance / DESeq2
+
+Du har kørt DESeq2 på coverage_collapsed:
+
+Design: ~ wetness eller ~ pH_cat.
+
+Resultater: res og res_2 er tilgængelige.
+
+Anbefalinger:
+
+Fokuser på simple designs → få faktorer, ikke alle interaktioner.
+
+Tjek top-signifikante virus-RdRp “gener”/contigs:
+
+resOrdered <- res[order(res$padj), ]
+head(resOrdered)
+
+Visualisering: PCA eller MA-plot med plotPCA() (DESeq2) eller plotMA().
+
+Hvorfor: DESeq2 giver dig en robust måde at se hvilke virus, der ændrer sig mellem grupper (fx våd vs tør).
+
+4️⃣ Fylogenetiske analyser
+
+Du nævnte et fylogenetisk træ over RdRp. Kombiner:
+
+Clade-association med miljø:
+
+Test om specifikke clades er mere forekommende i bestemte miljøer.
+
+Kan gøres med en phylo-based ANOVA eller simpelt med binning af taxa til clades og LM/ANOVA.
+
+Tip: ordination med phylogenetic weighting
+
+fx UniFrac (fra microbiome-analysesoftware) eller phylo-distance i R (picante::pd()).
+
+🔹 Konkrete analyser, der giver mening lige nu:
+Analyse	Data krav / tips	Hvorfor meningsfuld
+Enkel lineær model (lm)	Virus abundance ~ 1–2 miljøfaktorer	Forbind miljø med virusniveau
+ANCOVA / lineær model med covariater	Faktorer + kontinuerlig variabel	Kontroller for fx pH
+DESeq2 differential abundance	coverage_collapsed	Find signifikante virus i grupper
+Ordination (NMDS, PCoA)	coverage_collapsed transponeret	Visualiser community structure
+PERMANOVA (adonis2)	Samme rækker i count-matrix og meta	Test miljøfaktor-effekter multivariat
+Fylogenetisk associering	Phylo-træ + clade-abundance	Se om clades korrelerer med miljø
+
+💡 Hovedregel:
+
+Din begrænsning er datastørrelsen (~20 prøver).
+
+Hold modeller simple, fokuser på biologisk meningsfulde sammenhænge.
+
+Multivariate metoder (ordination / PERMANOVA) er velegnede, men sørg for at count-matrix matcher meta.
+
+Hvis du vil, kan jeg lave et skitse-R-script, der samler alt:
+
+Rydder meta og counts
+
+Kører simple LM / ANCOVA
+
+Kører DESeq2
+
+Laver NMDS / PERMANOVA
+
+Integrerer med fylogenetisk træ
+
+Så har du et workflow, der giver fysiske og meningsfulde resultater uden at fejle.
+
+Vil du have, at jeg laver det?
+
+
+

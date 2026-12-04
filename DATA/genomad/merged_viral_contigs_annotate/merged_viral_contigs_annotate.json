@@ -1,0 +1,11 @@
+{
+    "module": "annotate",
+    "input": "merged_viral_contigs.fasta",
+    "input_md5": "6b8aa43c42f77293a080852fa7ad1482",
+    "start_time": "2026-03-04T15:42:45.934801+00:00",
+    "parameters": {
+        "use_minimal_db": false,
+        "sensitivity": 4.2,
+        "evalue": 0.001
+    }
+}

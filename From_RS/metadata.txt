@@ -1,0 +1,22 @@
+sampleID	Replicate	Location	Type	Vegetation	Veg_L	water_content	pH	SOM	Virus
+CC13	1	Boserup	Forest	Beech	Beech	23.35438982	6.35	7.015065913	5.192029505
+CC14	2	Boserup	Forest	Beech	Beech	24.45271648	5.78	6.480764265	6.79785419
+CC15	3	Boserup	Forest	Beech	Beech	23.07558038	5.53	6.256684492	3.355755148
+CC16	4	Boserup	Forest	Beech	Beech	20.75095387	4.87	6.026842239	1.041228856
+CC17	1	Boserup	Forest	Pine	Pine	26.04379044	7.43	11.23568121	NA
+CC18	2	Boserup	Forest	Pine	Pine	27.95811518	7.5	11.66007905	3.777335257
+CC19	3	Boserup	Forest	Pine	Pine	25.4491018	5.55	7.794589638	1.462211235
+CC20	4	Boserup	Forest	Pine	Pine	20.60843112	4.68	5.917602996	1.195276809
+CC21	1	Riso	Grassland	Grass	Grass	24.01703207	7.64	8.1714001	1.198821077
+CC22	2	Riso	Grassland	Grass	Grass	26.10766604	7.8	9.077844311	5.659639617
+CC23	3	Riso	Grassland	Grass	Grass	22.67797796	7.86	6.425077812	2.623825891
+CC24	4	Riso	Grassland	Grass	Grass	24.00143937	7.73	8.032955716	1.355026272
+CC25	1	Foulum	Agricultural	Winter wheat	wheat_F	12.8384144	6.4	3.710575139	1.132342532
+CC26	2	Foulum	Agricultural	Winter wheat	wheat_F	14.23807081	7.07	4.462151394	3.24276548
+CC27	3	Foulum	Agricultural	Winter wheat	wheat_F	14.6891764	6.26	4.37714566	2.66112091
+CC28	4	Foulum	Agricultural	Winter wheat_not	wheat_FZT	13.64154322	6.72	4.022450889	1.777890583
+CC29	5	Foulum	Agricultural	Winter wheat_not	wheat_FZT	14.0014385	6.03	4.836485422	2.196394937
+CC30	6	Foulum	Agricultural	Winter wheat_not	wheat_FZT	12.78219396	6.36	4.004789782	1.381046047
+CC31	4	Hojbakkegaard	Agricultural	Winter wheat	wheat_H	16.25935162	5.89	3.05563563	2.929047721
+CC32	5	Hojbakkegaard	Agricultural	Winter wheat	wheat_H	17.28030099	6.5	3.254367073	4.801823339
+CC33	6	Hojbakkegaard	Agricultural	Winter wheat	wheat_H	18.19122419	5.25	3.785219619	12.02817877

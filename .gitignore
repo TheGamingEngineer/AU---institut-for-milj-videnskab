@@ -1,0 +1,13 @@
+# Large research datasets
+DATA/merged_viral_contigs.tsv
+DATA/merged_ID_pooled.tsv
+DATA/pooled.fasta
+
+# Old analysis
+data and analysis/old_analysis-no_use/merged_viral_contigs.tsv
+data and analysis/old_analysis-no_use/all_contigs.tsv
+old_analysis-no_use/all_contigs.tsv
+
+# Large databases
+database/*.fasta
+.git_backup/
